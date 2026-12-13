@@ -335,7 +335,9 @@ pub(crate) fn install_fonts(ctx: &egui::Context) {
     // #257 item 2: Vazirmatn (OFL) covers the Arabic script — the
     // Persian UI falls through to it after the Latin faces, so Latin
     // metrics never move. The bytes are dc's ONE vendored drop
-    // (provenance in dc/assets/fonts/vazirmatn/README.md).
+    // (provenance in dc/assets/fonts/vazirmatn/README.md), consumed
+    // through dc's accessors (#546): a direct cross-crate const
+    // reference re-embeds the bytes in THIS crate's objects.
     fonts.font_data.insert(
         "vazirmatn".into(),
         egui::FontData::from_static(dc::vazirmatn_regular()).into(),
