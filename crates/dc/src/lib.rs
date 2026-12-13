@@ -192,6 +192,70 @@ pub const NOTO_SANS_KR_REGULAR: &[u8] = &[];
 #[cfg(target_arch = "wasm32")]
 pub const NOTO_SANS_KR_BOLD: &[u8] = &[];
 
+/// Single-definition accessors for the complex-script faces (#546):
+/// dc-ui's `theme::install_fonts` consumes these cross-crate, and a
+/// DIRECT const reference re-embeds the bytes in the consuming
+/// crate's codegen — tarahi carried a second full Vazirmatn copy
+/// that way (measured during the #539 forensics). Same contract as
+/// [`carlito_regular`]: `#[inline(never)]` keeps the body — and
+/// therefore the bytes — in dc, where the release profile's single
+/// codegen unit holds them once. The wasm32 empty stand-ins route
+/// through the same accessors unchanged: an empty slice inserts no
+/// `font_data` entry, exactly as before.
+#[inline(never)]
+pub fn vazirmatn_regular() -> &'static [u8] {
+    VAZIRMATN_REGULAR
+}
+
+/// Single-definition accessor for [`VAZIRMATN_BOLD`] — see
+/// [`vazirmatn_regular`].
+#[inline(never)]
+pub fn vazirmatn_bold() -> &'static [u8] {
+    VAZIRMATN_BOLD
+}
+
+/// Single-definition accessor for [`NOTO_SANS_SC_REGULAR`] — see
+/// [`vazirmatn_regular`].
+#[inline(never)]
+pub fn noto_sans_sc_regular() -> &'static [u8] {
+    NOTO_SANS_SC_REGULAR
+}
+
+/// Single-definition accessor for [`NOTO_SANS_SC_BOLD`] — see
+/// [`vazirmatn_regular`].
+#[inline(never)]
+pub fn noto_sans_sc_bold() -> &'static [u8] {
+    NOTO_SANS_SC_BOLD
+}
+
+/// Single-definition accessor for [`NOTO_SANS_JP_REGULAR`] — see
+/// [`vazirmatn_regular`].
+#[inline(never)]
+pub fn noto_sans_jp_regular() -> &'static [u8] {
+    NOTO_SANS_JP_REGULAR
+}
+
+/// Single-definition accessor for [`NOTO_SANS_JP_BOLD`] — see
+/// [`vazirmatn_regular`].
+#[inline(never)]
+pub fn noto_sans_jp_bold() -> &'static [u8] {
+    NOTO_SANS_JP_BOLD
+}
+
+/// Single-definition accessor for [`NOTO_SANS_KR_REGULAR`] — see
+/// [`vazirmatn_regular`].
+#[inline(never)]
+pub fn noto_sans_kr_regular() -> &'static [u8] {
+    NOTO_SANS_KR_REGULAR
+}
+
+/// Single-definition accessor for [`NOTO_SANS_KR_BOLD`] — see
+/// [`vazirmatn_regular`].
+#[inline(never)]
+pub fn noto_sans_kr_bold() -> &'static [u8] {
+    NOTO_SANS_KR_BOLD
+}
+
 /// The CJK face order BOTH the registration below and the measurement
 /// chain (`svg.rs`'s fallback chain, which must copy the raster db's
 /// per-cluster order) resolve runs through: the family each face
