@@ -335,14 +335,16 @@ pub(crate) fn install_fonts(ctx: &egui::Context) {
     // #257 item 2: Vazirmatn (OFL) covers the Arabic script — the
     // Persian UI falls through to it after the Latin faces, so Latin
     // metrics never move. The bytes are dc's ONE vendored drop
-    // (provenance in dc/assets/fonts/vazirmatn/README.md).
+    // (provenance in dc/assets/fonts/vazirmatn/README.md), consumed
+    // through dc's accessors (#546): a direct cross-crate const
+    // reference re-embeds the bytes in THIS crate's objects.
     fonts.font_data.insert(
         "vazirmatn".into(),
-        egui::FontData::from_static(dc::VAZIRMATN_REGULAR).into(),
+        egui::FontData::from_static(dc::vazirmatn_regular()).into(),
     );
     fonts.font_data.insert(
         "vazirmatn-bold".into(),
-        egui::FontData::from_static(dc::VAZIRMATN_BOLD).into(),
+        egui::FontData::from_static(dc::vazirmatn_bold()).into(),
     );
     // #282 zh-Hans: Noto Sans SC (OFL) covers the CJK glyphs the
     // Latin and Arabic faces lack — the Chinese UI falls through to it
@@ -356,31 +358,31 @@ pub(crate) fn install_fonts(ctx: &egui::Context) {
     // CJK text falls through the browser's own chain (a documented
     // web limitation). All three faces ship or none do, so one check
     // gates the whole set.
-    let cjk_available = !dc::NOTO_SANS_SC_REGULAR.is_empty();
+    let cjk_available = !dc::noto_sans_sc_regular().is_empty();
     if cjk_available {
         fonts.font_data.insert(
             "noto-sc".into(),
-            egui::FontData::from_static(dc::NOTO_SANS_SC_REGULAR).into(),
+            egui::FontData::from_static(dc::noto_sans_sc_regular()).into(),
         );
         fonts.font_data.insert(
             "noto-sc-bold".into(),
-            egui::FontData::from_static(dc::NOTO_SANS_SC_BOLD).into(),
+            egui::FontData::from_static(dc::noto_sans_sc_bold()).into(),
         );
         fonts.font_data.insert(
             "noto-jp".into(),
-            egui::FontData::from_static(dc::NOTO_SANS_JP_REGULAR).into(),
+            egui::FontData::from_static(dc::noto_sans_jp_regular()).into(),
         );
         fonts.font_data.insert(
             "noto-jp-bold".into(),
-            egui::FontData::from_static(dc::NOTO_SANS_JP_BOLD).into(),
+            egui::FontData::from_static(dc::noto_sans_jp_bold()).into(),
         );
         fonts.font_data.insert(
             "noto-kr".into(),
-            egui::FontData::from_static(dc::NOTO_SANS_KR_REGULAR).into(),
+            egui::FontData::from_static(dc::noto_sans_kr_regular()).into(),
         );
         fonts.font_data.insert(
             "noto-kr-bold".into(),
-            egui::FontData::from_static(dc::NOTO_SANS_KR_BOLD).into(),
+            egui::FontData::from_static(dc::noto_sans_kr_bold()).into(),
         );
     }
     // The CJK fallback ORDER follows the current language's regional
