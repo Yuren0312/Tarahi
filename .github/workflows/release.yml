@@ -577,6 +577,11 @@ jobs:
           name: web-pages-site
           path: site
       - uses: actions/configure-pages@v6
+        with:
+          # #551: the repo has no Pages site until this workflow makes
+          # one — enablement lets the action create it (build source:
+          # GitHub Actions) instead of 404ing on the first tagged run.
+          enablement: true
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
