@@ -9,7 +9,7 @@
 //! target class).
 
 use dc_core::find::{
-    find_matches, FindOptions, FindScope, FindTarget, FindTargetClass, FindTargets,
+    find_matches, match_snippet, FindOptions, FindScope, FindTarget, FindTargetClass, FindTargets,
 };
 use dc_core::{Command as _, ReplaceTextRange, Scope};
 use vsdx::model::{
@@ -1885,4 +1885,49 @@ fn a_placeholder_sibling_never_seeds_the_materialized_row() {
         Some("A;B"),
         "the matched row's Format survives too"
     );
+}
+
+/// #416's Tell Me document rows: `match_snippet` windows the matched
+/// span with flanking context — ellipses at truncated edges, runs of
+/// whitespace collapsed — over every target class, including a
+/// sub-shape of a group.
+#[test]
+fn match_snippet_windows_every_target_class() {
+    let d = doc(vec![page(
+        1,
+        vec![
+            text_shape(1, None, "the quick brown fox jumps over the lazy dog"),
+            rich_shape(
+                2,
+                Some("Widget"),
+                None,
+                vec![value_row("Cost", "paid in full")],
+                vec![],
+            ),
+            group(3, None, vec![text_shape(4, None, "deep roun hit")]),
+            text_shape(5, None, "one  two   three lazy four"),
+        ],
+    )]);
+    let all = FindOptions {
+        targets: FindTargets::all(),
+        ..FindOptions::default()
+    };
+    // Text: the span centers the window; both edges truncate.
+    let m = find_matches(&d, "fox", FindScope::AllPages, &all)[0].clone();
+    assert_eq!(match_snippet(&d, &m, 6), "…brown fox jumps…");
+    // Whitespace runs (spaces, newlines) collapse to one space; both
+    // edges truncate.
+    let m = find_matches(&d, "three", FindScope::AllPages, &all)[0].clone();
+    assert_eq!(match_snippet(&d, &m, 6), "…two three lazy…");
+    // Shape name: the NameU is the haystack.
+    let m = find_matches(&d, "idge", FindScope::AllPages, &all)[0].clone();
+    assert_eq!(match_snippet(&d, &m, 3), "Widget");
+    // Shape data: the row's effective Value; a wide-enough radius
+    // carries the whole string with no ellipses.
+    let m = find_matches(&d, "full", FindScope::AllPages, &all)[0].clone();
+    assert_eq!(match_snippet(&d, &m, 8), "paid in full");
+    // A sub-shape's text resolves through the group walk.
+    let m = find_matches(&d, "roun", FindScope::AllPages, &all)[0].clone();
+    assert_eq!(m.shape, 4);
+    assert_eq!(match_snippet(&d, &m, 5), "deep roun hit");
 }

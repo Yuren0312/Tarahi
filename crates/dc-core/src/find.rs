@@ -581,6 +581,113 @@ pub fn spans(hay: &str, needle: &str, opts: &FindOptions) -> Vec<(usize, usize)>
     out
 }
 
+/// A short display snippet for one match (GitHub #416's Tell Me
+/// document rows): the matched span plus `radius` characters of
+/// flanking context from its containing string, whitespace runs
+/// collapsed to single spaces and truncated edges marked with `…`.
+/// The panel row shows WHAT matched, not where — the Find dialog
+/// owns coordinates and occurrence cycling. Returns the empty string
+/// when the match no longer resolves (the caller's staleness rules
+/// make that unreachable; this stays safe anyway).
+pub fn match_snippet(doc: &Document, m: &FindMatch, radius: usize) -> String {
+    let Some(page) = doc.pages.iter().find(|p| p.id == m.page) else {
+        return String::new();
+    };
+    let mut chain: Vec<&Shape> = Vec::new();
+    let Some((hay, start, len)) = haystack_span(doc, page.id, &page.shapes, &mut chain, m) else {
+        return String::new();
+    };
+    window(&hay, start, len, radius)
+}
+
+/// The containing string one match's span indexes, plus the span:
+/// the shape's plain text projection for `Text`, its `NameU` for
+/// `ShapeName`, and the row's effective `Value` for the cell
+/// classes — each exactly the string [`find_matches`] searched. The
+/// `chain` accumulates the ancestor walk so inherited text resolves
+/// through the master like the search itself did.
+fn haystack_span<'a>(
+    doc: &'a Document,
+    page: i64,
+    shapes: &'a [Shape],
+    chain: &mut Vec<&'a Shape>,
+    m: &FindMatch,
+) -> Option<(String, usize, usize)> {
+    for s in shapes {
+        chain.push(s);
+        if s.id == m.shape {
+            let ancestors = &chain[..chain.len() - 1];
+            let (hay, start, len) = match &m.target {
+                FindTarget::Text { start, len } => {
+                    let raw = effective_text_raw(doc, s, ancestors)?;
+                    let plain: String = text_pieces(&raw).iter().map(|p| p.plain()).collect();
+                    (plain, *start, *len)
+                }
+                FindTarget::ShapeName { start, len } => (s.name_u.clone()?, *start, *len),
+                FindTarget::ShapeData {
+                    section,
+                    row,
+                    start,
+                    len,
+                }
+                | FindTarget::UserCell {
+                    section,
+                    row,
+                    start,
+                    len,
+                } => {
+                    let sections: &[&str] = match m.target.class() {
+                        FindTargetClass::ShapeData => &vsdx::model::SHAPE_DATA_SECTIONS,
+                        _ => &["User"],
+                    };
+                    let (_, _, value, _) = resolve_cell(doc, page, s.id, sections, *section, row)?;
+                    (value, *start, *len)
+                }
+            };
+            return Some((hay, start, len));
+        }
+        if let Some(hit) = haystack_span(doc, page, &s.sub_shapes, chain, m) {
+            return Some(hit);
+        }
+        chain.pop();
+    }
+    None
+}
+
+/// Window `hay` around the `[start, start + len)` span: `radius`
+/// characters of context each side, whitespace runs collapsed, `…`
+/// where the string continues beyond the window.
+fn window(hay: &str, start: usize, len: usize, radius: usize) -> String {
+    let chars: Vec<char> = hay.chars().collect();
+    let end = (start + len).min(chars.len());
+    let lo = start.saturating_sub(radius);
+    let hi = (end + radius).min(chars.len());
+    let mut mid = String::new();
+    let mut pending_space = false;
+    for &c in &chars[lo..hi] {
+        if c.is_whitespace() {
+            if !mid.is_empty() {
+                pending_space = true;
+            }
+        } else {
+            if pending_space {
+                mid.push(' ');
+                pending_space = false;
+            }
+            mid.push(c);
+        }
+    }
+    let mut out = String::new();
+    if lo > 0 {
+        out.push('…');
+    }
+    out.push_str(&mid);
+    if hi < chars.len() {
+        out.push('…');
+    }
+    out
+}
+
 fn fold_case(c: char) -> char {
     c.to_lowercase().next().unwrap_or(c)
 }
