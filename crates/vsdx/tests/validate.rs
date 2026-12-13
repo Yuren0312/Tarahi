@@ -8759,3 +8759,105 @@ fn a_later_empty_binding_empties_an_earlier_usable_one() {
     let diags = validate_bytes(&saved);
     assert!(diags.is_empty(), "the saved package is clean: {diags:?}");
 }
+
+// -- #536: index rId synthesis past a sidecar naming u32::MAX -----------------
+//
+// `index_rids` synthesized an own-less index entry's rId as `floor + 1`
+// with an unchecked `n += 1`. A retained pages/masters sidecar naming
+// `rId4294967295` (u32::MAX) makes `floor` u32::MAX, so synthesis
+// overflowed: a panic in debug builds (bypassing `save`'s Result) and a
+// wrapped duplicate `rId0` in release builds. The fix reuses the
+// `next_free_rid` discipline: checked increment, first-hole fallback,
+// avoiding every sidecar id so no synthesized id misbinds a stored part.
+
+/// A pages index with one own-less page (no `<Rel r:id>`) alongside a
+/// normal one. The own-less one still has a contents part, so the
+/// retained writer synthesizes a binding for it.
+const PAGES_WITH_OWNLESS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<Pages xmlns='http://schemas.microsoft.com/office/visio/2012/main' xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'>
+<Page ID='0' NameU='Page-1' Name='Page-1'>
+<PageSheet LineStyle='0' FillStyle='0' TextStyle='0'/>
+<Rel r:id='rId1'/>
+</Page>
+<Page ID='1' NameU='Page-2' Name='Page-2'>
+<PageSheet LineStyle='0' FillStyle='0' TextStyle='0'/>
+</Page>
+</Pages>"#;
+
+/// The pages sidecar: a normal page binding plus an external entry at
+/// u32::MAX. `rels_rid_floor` counts every complete-attr id, external
+/// included, so the synthesis floor is u32::MAX.
+fn pages_rels_with_last_rid() -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="page1.xml"/>
+<Relationship Id="rId4294967295" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.invalid/help" TargetMode="External"/>
+</Relationships>"#
+    )
+}
+
+fn pages_index_with_last_rid_package() -> Vec<u8> {
+    let ct = content_types(false).replace(
+        "</Types>",
+        r#"<Override PartName="/visio/pages/page2.xml" ContentType="application/vnd.ms-visio.page+xml"/></Types>"#,
+    );
+    build_pkg(vec![
+        ("[Content_Types].xml".into(), ct.into_bytes()),
+        ("_rels/.rels".into(), ROOT_RELS.into()),
+        ("visio/document.xml".into(), DOCUMENT.into()),
+        ("visio/_rels/document.xml.rels".into(), DOC_RELS.into()),
+        ("visio/pages/pages.xml".into(), PAGES_WITH_OWNLESS.into()),
+        (
+            "visio/pages/_rels/pages.xml.rels".into(),
+            pages_rels_with_last_rid().into_bytes(),
+        ),
+        ("visio/pages/page1.xml".into(), PAGE1.into()),
+        ("visio/pages/page2.xml".into(), PAGE1.into()),
+    ])
+}
+
+#[test]
+fn a_pages_index_sidecar_naming_the_last_rid_does_not_panic_on_save() {
+    let bytes = pages_index_with_last_rid_package();
+    let mut doc = vsdx::parse::parse_bytes(&bytes).unwrap();
+    // The own-less page parses with an empty part; give it a real one so
+    // the retained writer synthesizes a binding for it (#536 trigger).
+    assert_eq!(doc.pages.len(), 2);
+    assert!(doc.pages[1].attrs.iter().all(|(k, _)| !k.ends_with(":id")));
+    doc.pages[1].part = "visio/pages/page2.xml".into();
+    // Before the fix this panics with "attempt to add with overflow".
+    let saved = save_doc(&doc);
+
+    let pkg = vsdx::opc::Package::from_reader(std::io::Cursor::new(&saved)).unwrap();
+    let entries = pkg.relationships("visio/pages/pages.xml");
+    let mut ids: Vec<&str> = entries.iter().map(|(id, ..)| id.as_str()).collect();
+    let total = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), total, "no rId is emitted twice: {entries:?}");
+    assert!(
+        entries.iter().any(|(id, ..)| id == "rId4294967295"),
+        "the exhausting sidecar entry survives the save: {entries:?}"
+    );
+    // The synthesized binding must land on the FIRST FREE id (rId2), not
+    // rId1 — which the sidecar already binds to page1 — and not a wrapped
+    // rId0. Otherwise the index names an id that resolves to another
+    // part, a silent misbinding (#536's release-build symptom).
+    assert!(
+        entries.iter().any(|(id, _, target, external)| {
+            id == "rId2" && !*external && target.ends_with("page2.xml")
+        }),
+        "the own-less page binds under the first free id: {entries:?}"
+    );
+    assert!(
+        !entries.iter().any(|(id, ..)| id == "rId0"),
+        "no wrapped rId0 is emitted: {entries:?}"
+    );
+    let reopened = vsdx::parse::parse_bytes(&saved).unwrap();
+    assert_eq!(reopened.pages.len(), 2, "both pages reopen");
+    assert_eq!(
+        reopened.pages[1].part, "visio/pages/page2.xml",
+        "the own-less page is still bound to its part"
+    );
+}
