@@ -231,8 +231,11 @@ const DOC_CAP: usize = 5;
 
 /// Build the document rows for a live query (#416): every page, every
 /// target class, the dialog's default modifiers (case-insensitive
-/// substring), FIRST match per shape — the panel lists OBJECTS, not
-/// occurrences — capped at [`DOC_CAP`]. Empty queries match nothing.
+/// substring), the first hit in each of the first [`DOC_CAP`] shapes
+/// — the panel lists OBJECTS, not occurrences, and the bounded walk
+/// (`find_first_object_hits`, the Greptile #552 round) stops there
+/// instead of sweeping every occurrence first. Empty queries match
+/// nothing.
 pub fn doc_rows(doc: &vsdx::model::Document, query: &str) -> Vec<PanelRow> {
     if query.trim().is_empty() {
         return Vec::new();
@@ -241,22 +244,19 @@ pub fn doc_rows(doc: &vsdx::model::Document, query: &str) -> Vec<PanelRow> {
         targets: dc_core::find::FindTargets::all(),
         ..dc_core::find::FindOptions::default()
     };
-    let mut seen: Vec<(i64, i64)> = Vec::new();
-    let mut out = Vec::new();
-    for m in dc_core::find::find_matches(doc, query, dc_core::find::FindScope::AllPages, &opts) {
-        if seen.contains(&(m.page, m.shape)) {
-            continue;
-        }
-        seen.push((m.page, m.shape));
-        out.push(PanelRow::Doc {
-            label: dc_core::find::match_snippet(doc, &m, 24),
-            hit: m,
-        });
-        if out.len() == DOC_CAP {
-            break;
-        }
-    }
-    out
+    dc_core::find::find_first_object_hits(
+        doc,
+        query,
+        dc_core::find::FindScope::AllPages,
+        &opts,
+        DOC_CAP,
+    )
+    .into_iter()
+    .map(|m| PanelRow::Doc {
+        label: dc_core::find::match_snippet(doc, &m, 24),
+        hit: m,
+    })
+    .collect()
 }
 
 /// The panel's rows for a query (#204 steps 2–7, #416): the live

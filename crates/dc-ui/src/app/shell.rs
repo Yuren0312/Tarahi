@@ -1066,10 +1066,22 @@ impl App {
                                                     egui::Align2::LEFT_CENTER,
                                                 )
                                             };
+                                            // The snippet FITS the row —
+                                            // icon (18+2) + gap (4) +
+                                            // end margin (6) leave the
+                                            // rest, mirrored equally
+                                            // under RTL (Greptile #552
+                                            // round).
+                                            let shown = fitted_text(
+                                                ui.ctx(),
+                                                label,
+                                                egui::FontId::proportional(11.5),
+                                                r.width() - 30.0,
+                                            );
                                             ui.painter().text(
                                                 tx,
                                                 ta,
-                                                label,
+                                                shown,
                                                 egui::FontId::proportional(11.5),
                                                 label_color,
                                             );
@@ -1736,4 +1748,35 @@ fn row_label(row: &crate::tellme::PanelRow) -> &str {
         crate::tellme::PanelRow::Doc { label, .. } => label,
         crate::tellme::PanelRow::Help { label } => label,
     }
+}
+
+/// Fit `text` to `max_w` at `font`: the longest prefix (at least one
+/// character) that fits, with `…` marking the cut — document
+/// snippets can outrun the panel's row width and the painter has no
+/// ellipsis of its own (#416, Greptile #552 round). Text that
+/// already fits passes through untouched.
+fn fitted_text(ctx: &egui::Context, text: &str, font: egui::FontId, max_w: f32) -> String {
+    let layout = |s: &str| {
+        ctx.fonts_mut(|f| f.layout_delayed_color(s.to_string(), font.clone(), f32::INFINITY))
+            .size()
+            .x
+    };
+    if text.is_empty() || layout(text) <= max_w {
+        return text.to_string();
+    }
+    // Binary-search the longest prefixed-by-chars candidate that
+    // still fits alongside its ellipsis.
+    let chars: Vec<char> = text.chars().collect();
+    let mut lo = 1usize;
+    let mut hi = chars.len() - 1;
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cand: String = chars[..mid].iter().collect::<String>() + "…";
+        if layout(&cand) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    chars[..lo].iter().collect::<String>() + "…"
 }
